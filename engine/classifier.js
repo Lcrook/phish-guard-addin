@@ -131,7 +131,12 @@ export function verdict(ruleFindings, ai, trust = null) {
 export async function analyze(classifier, email) {
   const raw = unwrapLinks(email.body);
   const clean = { ...email, body: cleanBody(raw), rawBody: raw };
-  const found = rules(clean);
-  const { ai, worst } = await classifier.aiCheck({ ...clean, subj: textForAI(clean.subj).trim(), body: textForAI(clean.body) });
+  let found = rules(clean);
+  // The mail server stamps genuinely internal mail; an outsider can't fake that, so a look-alike warning would be wrong.
+  if (senderTrust(email) === 'internal') found = found.filter(r => !/looks like your own organization's/.test(r.t));
+  let { ai, worst } = await classifier.aiCheck({ ...clean, subj: textForAI(clean.subj).trim(), body: textForAI(clean.body) });
+  // Calendar replies ("Accepted: ...", "Canceled: ...") have almost no text, so the AI's score on them is meaningless.
+  // Anything dangerous in one (links, attachments) is still caught by the rules.
+  if (/^\s*(accepted|declined|tentatively accepted|tentative|canceled|cancelled|updated invitation|invitation|new time proposed)\b.*?:/i.test(email.subj || '') && cleanBody(raw).length < 400) { ai *= 0.15; worst = null; }
   return { ...verdict(found, ai, senderTrust(email)), ai, worst };
 }

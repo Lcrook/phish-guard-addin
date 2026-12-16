@@ -55,9 +55,10 @@ export const isOfficialSender = dom => !FREE.includes(dom) &&
 
 // Does a company-style sender name ("Coinbase", "Fidelity Investments", "Payment failed") fail to match the address?
 const ORG_WORDS = /\b(bank|banking|investments?|capital|financial|securities|wallet|crypto|exchange|payments?|inc|corp|corporation|llc|ltd|limited|compliance|verification|courier)\b/i;
+const GENERIC_NAME = /^(admin|administrator|support|info|team|service|services|noreply|no-reply|donotreply|do not reply|notifications?|alerts?|mailer|postmaster|hr|it|help|helpdesk|billing|accounts?|sales|marketing|office|contact|hello|news|newsletter|webmaster|system|automated|robot|bot|events?|mail|email)$/i;
 function nameMismatch(name, dom) {
   const n = name.normalize('NFKC').replace(/[^\p{L}\p{N}\s.&'-]/gu, '').trim();
-  if (!n || n.includes('@')) return false;
+  if (!n || n.includes('@') || GENERIC_NAME.test(n)) return false;
   const words = n.toLowerCase().split(/[\s.&'-]+/).filter(w => w.length >= 4);
   if (!words.length) return false;
   const d = dom.replace(/[-.]/g, '');
@@ -109,10 +110,12 @@ function editDistance(a, b) {
 
 // Does this domain imitate one of your own organization's domains (northwlndsoft.com vs northwindsoft.com)?
 function imitatesMine(dom, myDomains) {
-  const name = d => d.split('.').slice(-2)[0];
+  const own = (myDomains || []).map(d => String(d).toLowerCase().replace(/^@/, '')).filter(Boolean);
+  if (own.some(d => dom === d || dom.endsWith('.' + d))) return null; // one of your own domains is never an imitation of another
+  const name = d => /\.onmicrosoft\.com$/.test(d) ? d.split('.')[0] : d.split('.').slice(-2)[0]; // qbsol.onmicrosoft.com -> "qbsol"
   for (const mine of myDomains || []) {
     const m = String(mine).toLowerCase().replace(/^@/, '');
-    if (!m || dom === m || dom.endsWith('.' + m)) continue;
+    if (!m || dom === m || dom.endsWith('.' + m) || isOfficialSender(dom)) continue;
     const a = name(dom), b = name(m);
     if (b.length < 5) continue;
     if (a !== b && (editDistance(a, b) <= 2 || unlook(a, 'l') === b || unlook(a, 'i') === b || a.replace(/-/g, '') === b)) return m;
@@ -138,7 +141,8 @@ export function rules(f) {
       : `The sender claims to be ${nice(bc.brand)}, but the address (${fr.dom}) is not one of ${nice(bc.brand)}'s real domains.`);
     else {
       const nb = Object.keys(BRANDS).find(b => b.length > 3 && fr.name.toLowerCase().replace(/\s/g, '').includes(b));
-      if (nb && !isOfficial(fr.dom, BRANDS[nb])) add(3, `The display name says ${nice(nb)}, but the email came from ${fr.dom}.`);
+      const ownDomain = (f.myDomains || []).some(d => d && !FREE.includes(String(d).toLowerCase()) && (fr.dom === String(d).toLowerCase() || fr.dom.endsWith('.' + String(d).toLowerCase())));
+      if (nb && !ownDomain && !isOfficial(fr.dom, BRANDS[nb])) add(3, `The display name says ${nice(nb)}, but the email came from ${fr.dom}.`);
     }
     if (!bc && !FREE.includes(fr.dom) && !isOfficialSender(fr.dom) && nameMismatch(fr.name, fr.dom) &&
         !(f.myDomains || []).some(d => fr.dom === d || fr.dom.endsWith('.' + d)) && !/\.onmicrosoft\.com$/.test(fr.dom))
