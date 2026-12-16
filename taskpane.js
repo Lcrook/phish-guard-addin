@@ -1,10 +1,9 @@
 // Phish Guard Outlook add-in: checks the open email on this computer and shows the verdict.
-import { createClassifier, analyze } from './engine/classifier.js';
-import { CAT_HELD, CAT_CAUTION, CAT_RELEASE, CAT_HOLD, CATEGORY_COLORS } from './engine/categories.js';
+import { CAT_HELD, CAT_CAUTION, CAT_RELEASE, CAT_HOLD } from './engine/categories.js';
+import { promisify, loadModel, checkItem, ensureCategory, setTrusted } from './core.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const promisify = fn => new Promise((resolve, reject) => fn(r => r.status === Office.AsyncResultStatus.Succeeded ? resolve(r.value) : reject(r.error)));
 
 let classifier = null;
 let runId = 0;
@@ -13,88 +12,6 @@ function status(text, pct) {
   $('status').hidden = false;
   $('statusText').textContent = text;
   if (pct != null) $('bar').style.width = pct + '%';
-}
-
-async function fetchWithProgress(url, onProgress) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const total = +res.headers.get('Content-Length') || 0, reader = res.body.getReader(), parts = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value); got += value.length; onProgress(got, total);
-  }
-  const out = new Uint8Array(got);
-  let o = 0;
-  for (const p of parts) { out.set(p, o); o += p.length; }
-  return out;
-}
-
-async function loadModel() {
-  ort.env.wasm.numThreads = 1;
-  ort.env.wasm.wasmPaths = new URL('ort/', location.href).href;
-  const [vocabText, head] = await Promise.all([
-    fetch('model/vocab.txt').then(r => r.text()),
-    fetch('model/head.json').then(r => r.json()),
-  ]);
-  const modelBytes = await fetchWithProgress('model/model.onnx', (g, t) =>
-    status(`Loading the AI model (first time only): ${Math.round((t ? g / t : g / 23e6) * 100)}%`, t ? g / t * 100 : Math.min(95, g / 23e6 * 100)));
-  status('Starting the AI model…', 100);
-  return createClassifier({ ort, modelBytes, vocabText, head });
-}
-
-// Parse the raw internet headers into [{ name, value }], joining folded lines.
-function parseHeaders(raw) {
-  const out = [];
-  for (const line of String(raw || '').split(/\r?\n/)) {
-    if (/^[ \t]/.test(line) && out.length) out[out.length - 1].value += ' ' + line.trim();
-    else { const i = line.indexOf(':'); if (i > 0) out.push({ name: line.slice(0, i).trim(), value: line.slice(i + 1).trim() }); }
-  }
-  return out;
-}
-
-async function readCurrentEmail(item) {
-  let headersAvailable = true;
-  const [body, rawHeaders, categories] = await Promise.all([
-    promisify(cb => item.body.getAsync(Office.CoercionType.Text, cb)),
-    promisify(cb => item.getAllInternetHeadersAsync(cb)).catch(() => { headersAvailable = false; return ''; }),
-    promisify(cb => item.categories.getAsync(cb)).catch(() => []),
-  ]);
-  const headers = parseHeaders(rawHeaders);
-  const reply = headers.find(h => /^reply-to$/i.test(h.name))?.value || '';
-  const from = item.from ? `${item.from.displayName || ''} <${item.from.emailAddress || ''}>` : '';
-  return {
-    email: {
-      from, reply, subj: item.subject || '', body: String(body || '').slice(0, 20000), headers, headersAvailable,
-      myDomains: [myDomain()].filter(Boolean),
-      att: (item.attachments || []).filter(a => !a.isInline).map(a => a.name).join(', '),
-    },
-    categories: (categories || []).map(c => c.displayName),
-  };
-}
-
-// Your organization's domain, from your own address (logan@company.com -> company.com).
-const myDomain = () => (Office.context.mailbox.userProfile?.emailAddress || '').split('@')[1]?.toLowerCase() || '';
-
-// Senders you've said you trust, saved privately in your mailbox's add-in settings (they follow you between computers).
-const settings = () => Office.context.roamingSettings;
-const trustedList = () => settings().get('trustedSenders') || [];
-const isTrusted = addr => !!addr && trustedList().includes(addr.toLowerCase());
-async function setTrusted(addr, on) {
-  const list = trustedList().filter(a => a !== addr.toLowerCase());
-  if (on) list.push(addr.toLowerCase());
-  settings().set('trustedSenders', list);
-  await promisify(cb => settings().saveAsync(cb));
-}
-
-// Make sure our category exists in the mailbox's category list (Outlook requires this before tagging).
-async function ensureCategory(name) {
-  const master = await promisify(cb => Office.context.mailbox.masterCategories.getAsync(cb)).catch(() => []);
-  if ((master || []).some(c => c.displayName === name)) return;
-  await promisify(cb => Office.context.mailbox.masterCategories.addAsync(
-    [{ displayName: name, color: Office.MailboxEnums.CategoryColor[CATEGORY_COLORS[name]] }], cb))
-    .catch(e => { if (e?.name !== 'DuplicateCategory') throw e; });
 }
 
 async function tag(item, name, doneText, buttons) {
@@ -183,15 +100,9 @@ async function check() {
   const item = Office.context.mailbox.item;
   if (!item) { status('Select an email to check it.'); $('result').hidden = true; return; }
   try {
-    if (!classifier) classifier = await loadModel();
+    if (!classifier) classifier = await loadModel(status);
     status('Checking this email…');
-    const { email, categories } = await readCurrentEmail(item);
-    const sender = (item.from?.emailAddress || '').toLowerCase();
-    let v;
-    if (isTrusted(sender) && !/dmarc=fail|compauth=fail/i.test(email.headers.map(h => h.value).join(' ')))
-      v = { level: 0, ai: 0, worst: null, trustedByYou: true,
-        reasons: [{ sev: 0, good: true, t: `You marked ${sender} as a sender you trust, so Phish Guard doesn't check their emails.` }] };
-    else v = await analyze(classifier, email);
+    const { v, categories, sender } = await checkItem(classifier, item);
     if (id !== runId) return; // the user moved on to another email
     $('status').hidden = true;
     $('result').hidden = false;

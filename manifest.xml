@@ -6,7 +6,7 @@
            xmlns:mailappor="http://schemas.microsoft.com/office/mailappversionoverrides/1.0"
            xsi:type="MailApp">
   <Id>e6e51595-1c61-45df-bf49-8ee62bc06cdb</Id>
-  <Version>0.1.0.0</Version>
+  <Version>1.1.0.0</Version>
   <ProviderName>Phish Guard (prototype)</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Phish Guard"/>
@@ -47,10 +47,26 @@
     <Hosts>
       <Host xsi:type="MailHost">
         <DesktopFormFactor>
+          <FunctionFile resid="Commands.Url"/>
           <ExtensionPoint xsi:type="MessageReadCommandSurface">
             <OfficeTab id="TabDefault">
               <Group id="phishGuardGroup">
                 <Label resid="GroupLabel"/>
+                <Control xsi:type="Button" id="phishGuardQuickCheck">
+                  <Label resid="QuickButton.Label"/>
+                  <Supertip>
+                    <Title resid="QuickButton.Label"/>
+                    <Description resid="QuickButton.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16"/>
+                    <bt:Image size="32" resid="Icon.32"/>
+                    <bt:Image size="80" resid="Icon.80"/>
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction">
+                    <FunctionName>quickCheck</FunctionName>
+                  </Action>
+                </Control>
                 <Control xsi:type="Button" id="phishGuardOpenPane">
                   <Label resid="PaneButton.Label"/>
                   <Supertip>
@@ -80,13 +96,16 @@
       </bt:Images>
       <bt:Urls>
         <bt:Url id="Taskpane.Url" DefaultValue="https://lcrook.github.io/phish-guard-addin/taskpane.html"/>
+<bt:Url id="Commands.Url" DefaultValue="https://lcrook.github.io/phish-guard-addin/commands.html"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="GroupLabel" DefaultValue="Phish Guard"/>
         <bt:String id="PaneButton.Label" DefaultValue="Check for phishing"/>
+<bt:String id="QuickButton.Label" DefaultValue="Quick check"/>
       </bt:ShortStrings>
       <bt:LongStrings>
         <bt:String id="PaneButton.Tooltip" DefaultValue="Check this email for phishing and see the warning signs."/>
+<bt:String id="QuickButton.Tooltip" DefaultValue="Check this email and show the result in a bar at the top of the email, without opening a side panel."/>
       </bt:LongStrings>
     </Resources>
 
@@ -99,10 +118,26 @@
       <Hosts>
         <Host xsi:type="MailHost">
           <DesktopFormFactor>
+            <FunctionFile resid="Commands.Url"/>
             <ExtensionPoint xsi:type="MessageReadCommandSurface">
               <OfficeTab id="TabDefault">
                 <Group id="phishGuardGroup">
                   <Label resid="GroupLabel"/>
+                  <Control xsi:type="Button" id="phishGuardQuickCheck">
+                    <Label resid="QuickButton.Label"/>
+                    <Supertip>
+                      <Title resid="QuickButton.Label"/>
+                      <Description resid="QuickButton.Tooltip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="Icon.16"/>
+                      <bt:Image size="32" resid="Icon.32"/>
+                      <bt:Image size="80" resid="Icon.80"/>
+                    </Icon>
+                    <Action xsi:type="ExecuteFunction">
+                      <FunctionName>quickCheck</FunctionName>
+                    </Action>
+                  </Control>
                   <Control xsi:type="Button" id="phishGuardOpenPane">
                     <Label resid="PaneButton.Label"/>
                     <Supertip>
@@ -133,13 +168,16 @@
         </bt:Images>
         <bt:Urls>
           <bt:Url id="Taskpane.Url" DefaultValue="https://lcrook.github.io/phish-guard-addin/taskpane.html"/>
+<bt:Url id="Commands.Url" DefaultValue="https://lcrook.github.io/phish-guard-addin/commands.html"/>
         </bt:Urls>
         <bt:ShortStrings>
           <bt:String id="GroupLabel" DefaultValue="Phish Guard"/>
           <bt:String id="PaneButton.Label" DefaultValue="Check for phishing"/>
+<bt:String id="QuickButton.Label" DefaultValue="Quick check"/>
         </bt:ShortStrings>
         <bt:LongStrings>
           <bt:String id="PaneButton.Tooltip" DefaultValue="Check this email for phishing and see the warning signs."/>
+<bt:String id="QuickButton.Tooltip" DefaultValue="Check this email and show the result in a bar at the top of the email, without opening a side panel."/>
         </bt:LongStrings>
       </Resources>
     </VersionOverrides>
