@@ -27,7 +27,7 @@ async function tag(item, name, doneText, buttons) {
   }
 }
 
-function render(item, v, categories, sender) {
+function render(item, v, categories, sender, domain) {
   const inHeld = categories.includes(CAT_HELD);
   const pending = categories.includes(CAT_RELEASE) ? 'release' : categories.includes(CAT_HOLD) ? 'hold' : null;
   const colors = ['var(--ok)', 'var(--warn)', 'var(--bad)'];
@@ -65,7 +65,7 @@ function render(item, v, categories, sender) {
       $('actionMsg').textContent = 'Are you sure? Only release it if you trust the sender and expected this email.';
       const yes = Object.assign(document.createElement('button'), { className: 'danger', type: 'button', textContent: 'Yes, release it' });
       const no = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Cancel' });
-      no.onclick = () => render(item, v, categories, sender);
+      no.onclick = () => render(item, v, categories, sender, domain);
       yes.onclick = () => tag(item, CAT_RELEASE,
         'Done. Phish Guard on your computer will move it to your Inbox within a minute. (If Phish Guard isn\'t running, drag the email to your Inbox.)', [yes, no]);
       box.append(yes, no);
@@ -83,15 +83,21 @@ function render(item, v, categories, sender) {
   }
   // Trusting a sender: offered unless the email is held or its sender failed verification.
   const forged = v.reasons.some(r => /failed DMARC|looks like your own organization/.test(r.t));
-  if (sender && !inHeld && !forged) {
-    const t = Object.assign(document.createElement('button'), { type: 'button', className: 'link',
-      textContent: v.trustedByYou ? `Stop trusting ${sender}` : `I know this sender – always trust ${sender}` });
+  const link = (text, entry, on) => {
+    const t = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: text });
     t.onclick = async () => {
       t.disabled = true;
-      try { await setTrusted(sender, !v.trustedByYou); check(); }
+      try { await setTrusted(entry, on); check(); }
       catch (e) { t.disabled = false; $('actionMsg').textContent = 'Could not save that: ' + (e?.message || e); }
     };
     box.append(t);
+  };
+  if (sender && !inHeld && !forged) {
+    if (v.trustedByYou) link(`Stop trusting ${v.trustedByYou.startsWith('@') ? 'everyone at ' + v.trustedByYou.slice(1) : sender}`, v.trustedByYou, false);
+    else {
+      link(`I know this sender – always trust ${sender}`, sender, true);
+      if (domain) link(`Always trust emails from ${domain} (when verified)`, '@' + domain, true);
+    }
   }
 }
 
@@ -102,11 +108,11 @@ async function check() {
   try {
     if (!classifier) classifier = await loadModel(status);
     status('Checking this email…');
-    const { v, categories, sender } = await checkItem(classifier, item);
+    const { v, categories, sender, domain } = await checkItem(classifier, item);
     if (id !== runId) return; // the user moved on to another email
     $('status').hidden = true;
     $('result').hidden = false;
-    render(item, v, categories, sender);
+    render(item, v, categories, sender, domain);
   } catch (e) {
     if (id === runId) status('Something went wrong: ' + (e?.message || e));
     console.error(e);

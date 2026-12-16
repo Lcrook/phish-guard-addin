@@ -1,5 +1,6 @@
 // Shared by the side panel (taskpane.js) and the Quick check button (commands.js).
-import { createClassifier, analyze } from './engine/classifier.js';
+import { createClassifier, analyze, senderTrust } from './engine/classifier.js';
+import { FREE } from './engine/rules.js';
 import { CATEGORY_COLORS } from './engine/categories.js';
 
 export const promisify = fn => new Promise((resolve, reject) => fn(r => r.status === Office.AsyncResultStatus.Succeeded ? resolve(r.value) : reject(r.error)));
@@ -69,7 +70,15 @@ const myDomain = () => (Office.context.mailbox.userProfile?.emailAddress || '').
 // Senders you've said you trust, saved privately in your mailbox's add-in settings (they follow you between computers).
 const settings = () => Office.context.roamingSettings;
 const trustedList = () => settings().get('trustedSenders') || [];
-const isTrusted = addr => !!addr && trustedList().includes(addr.toLowerCase());
+// Entries are addresses (jane@acme.com) or whole domains (@acme.com).
+const trustedEntryFor = (addr, verified) => {
+  const a = (addr || '').toLowerCase(), dom = a.split('@')[1] || '';
+  const list = trustedList();
+  if (a && list.includes(a)) return a;
+  // A whole domain only counts when the mail server confirmed the email really came from it.
+  if (verified && dom && list.includes('@' + dom)) return '@' + dom;
+  return null;
+};
 export async function setTrusted(addr, on) {
   const list = trustedList().filter(a => a !== addr.toLowerCase());
   if (on) list.push(addr.toLowerCase());
@@ -92,9 +101,16 @@ export async function checkItem(classifier, item) {
   const { email, categories } = await readCurrentEmail(item);
   const sender = (item.from?.emailAddress || '').toLowerCase();
   let v;
-  if (isTrusted(sender) && !/dmarc=fail|compauth=fail/i.test(email.headers.map(h => h.value).join(' ')))
-    v = { level: 0, ai: 0, worst: null, trustedByYou: true,
-      reasons: [{ sev: 0, good: true, t: `You marked ${sender} as a sender you trust, so Phish Guard doesn't check their emails.` }] };
+  const trust = senderTrust(email);
+  const dom = sender.split('@')[1] || '';
+  const entry = /dmarc=fail|compauth=fail/i.test(email.headers.map(h => h.value).join(' ')) ? null : trustedEntryFor(sender, !!trust);
+  if (entry)
+    v = { level: 0, ai: 0, worst: null, trustedByYou: entry, trust,
+      reasons: [{ sev: 0, good: true, t: entry.startsWith('@')
+        ? `You trust everyone at ${dom}, and the mail server confirmed this email really came from there, so Phish Guard doesn't check it.`
+        : `You marked ${sender} as a sender you trust, so Phish Guard doesn't check their emails.` }] };
   else v = await analyze(classifier, email);
-  return { v, categories, sender };
+  // Offer "trust the whole domain" only for a confirmed, non-free-mail domain from outside the organization.
+  const domainTrustable = !!dom && !FREE.includes(dom) && (trust === 'authenticated' || trust === 'verified');
+  return { v, categories, sender, domain: domainTrustable ? dom : null };
 }

@@ -24,19 +24,48 @@ const BRANDS = {
   linkedin: ['linkedin.com'], zoom: ['zoom.us'], wellsfargo: ['wellsfargo.com'],
   scotiabank: ['scotiabank.com'], chase: ['chase.com'], rbc: ['rbc.com', 'rbcroyalbank.com'],
   bmo: ['bmo.com'], bankofamerica: ['bankofamerica.com'],
+  fidelity: ['fidelity.com', 'fidelity.ca', 'fmr.com'], vanguard: ['vanguard.com', 'vanguard.ca'], schwab: ['schwab.com'],
+  coinbase: ['coinbase.com'], binance: ['binance.com'], metamask: ['metamask.io'], wealthsimple: ['wealthsimple.com'],
+  questrade: ['questrade.com'], cibc: ['cibc.com'], tdbank: ['td.com', 'tdbank.com'], americanexpress: ['americanexpress.com', 'aexp.com'],
+  costco: ['costco.com', 'costco.ca'], walmart: ['walmart.com', 'walmart.ca'], usps: ['usps.com'], dhl: ['dhl.com', 'dhl.ca'], ups: ['ups.com'],
 };
 const NICE = { office365: 'Microsoft 365', teams: 'Microsoft Teams', onedrive: 'OneDrive', sharepoint: 'SharePoint',
   appleid: 'Apple', icloud: 'Apple', canadapost: 'Canada Post', docusign: 'DocuSign', paypal: 'PayPal',
-  linkedin: 'LinkedIn', wellsfargo: 'Wells Fargo', bankofamerica: 'Bank of America', rbc: 'RBC', bmo: 'BMO' };
+  linkedin: 'LinkedIn', wellsfargo: 'Wells Fargo', coinbase: 'Coinbase', metamask: 'MetaMask', wealthsimple: 'Wealthsimple', cibc: 'CIBC', tdbank: 'TD Bank', americanexpress: 'American Express', usps: 'USPS', dhl: 'DHL', ups: 'UPS', bankofamerica: 'Bank of America', rbc: 'RBC', bmo: 'BMO' };
 const nice = b => NICE[b] || b[0].toUpperCase() + b.slice(1);
 
 const BADTLD = ['top', 'xyz', 'info', 'online', 'live', 'cc', 'biz', 'club', 'site', 'icu', 'buzz', 'shop', 'click',
   'link', 'work', 'rest', 'support', 'tk', 'ml', 'ga', 'cf', 'gq', 'cam', 'loan', 'win'];
 const SHORT = ['bit.ly', 'tinyurl.com', 't.co', 'is.gd', 'rb.gy', 'cutt.ly', 'ow.ly', 'shorturl.at', 'tiny.cc'];
 
+// Workplace services that send routine notifications (bookings, signatures, HR, IT tickets).
+// Only trusted when the mail server confirms the email really came from them (DMARC pass).
+const WORKPLACE = ['robinpowered.com', 'docusign.net', 'docusign.com', 'zoom.us', 'workday.com', 'myworkday.com',
+  'concursolutions.com', 'sap.com', 'atlassian.net', 'atlassian.com', 'slack.com', 'salesforce.com', 'servicenow.com',
+  'service-now.com', 'adp.com', 'okta.com', 'webex.com', 'calendly.com', 'github.com', 'smartsheet.com', 'box.com',
+  'dropbox.com', 'adobesign.com', 'adobe.com', 'linkedin.com', 'zendesk.com', 'hubspot.com', 'monday.com', 'asana.com',
+  'notion.so', 'knowbe4.com', 'bamboohr.com', 'expensify.com', 'ceridian.com', 'dayforce.com', 'envoy.com',
+  'microsoft.com', 'microsoftonline.com', 'office.com', 'sharepoint.com', 'azure.com', 'visualstudio.com',
+  'google.com', 'apple.com', 'amazon.com', 'amazon.ca'];
+
 // Is this a real domain of one of the well-known services above?
 // Free email providers (gmail.com, outlook.com...) are excluded: anyone can get an address there.
-export const isOfficialSender = dom => !FREE.includes(dom) && Object.values(BRANDS).some(offs => isOfficial(dom, offs));
+export const isOfficialSender = dom => !FREE.includes(dom) &&
+  (Object.values(BRANDS).some(offs => isOfficial(dom, offs)) || isOfficial(dom, WORKPLACE));
+
+// Does a company-style sender name ("Coinbase", "Fidelity Investments", "Payment failed") fail to match the address?
+const ORG_WORDS = /\b(bank|banking|investments?|capital|financial|securities|wallet|crypto|exchange|payments?|inc|corp|corporation|llc|ltd|limited|compliance|verification|courier)\b/i;
+function nameMismatch(name, dom) {
+  const n = name.normalize('NFKC').replace(/[^\p{L}\p{N}\s.&'-]/gu, '').trim();
+  if (!n || n.includes('@')) return false;
+  const words = n.toLowerCase().split(/[\s.&'-]+/).filter(w => w.length >= 4);
+  if (!words.length) return false;
+  const d = dom.replace(/[-.]/g, '');
+  if (words.some(w => d.includes(w) || d.includes(w.slice(0, 5)))) return false;
+  const tokens = n.split(/\s+/);
+  const oneWordBrand = tokens.length === 1 && /^[A-Z]|[a-z][A-Z]/.test(tokens[0]) && tokens[0].length >= 5; // Coinbase, iTrustCapital
+  return oneWordBrand || ORG_WORDS.test(n);
+}
 
 const regDomain = d => d.split('.').slice(-2).join('.');
 const isOfficial = (dom, offs) => offs.some(o => dom === o || dom.endsWith('.' + o));
@@ -45,6 +74,8 @@ const unlook = (s, one) => s.replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/0/
 
 // Does this domain use a brand's name without belonging to that brand?
 function brandCheck(dom) {
+  // x.onmicrosoft.com is a Microsoft 365 organization's built-in address (meeting rooms, system mail), not an imitation.
+  if (dom === 'onmicrosoft.com' || dom.endsWith('.onmicrosoft.com')) return null;
   const plain = dom.replace(/[-.]/g, '');
   const un = unlook(plain, 'l') + ' ' + unlook(plain, 'i');
   for (const [b, offs] of Object.entries(BRANDS)) {
@@ -109,11 +140,16 @@ export function rules(f) {
       const nb = Object.keys(BRANDS).find(b => b.length > 3 && fr.name.toLowerCase().replace(/\s/g, '').includes(b));
       if (nb && !isOfficial(fr.dom, BRANDS[nb])) add(3, `The display name says ${nice(nb)}, but the email came from ${fr.dom}.`);
     }
+    if (!bc && !FREE.includes(fr.dom) && !isOfficialSender(fr.dom) && nameMismatch(fr.name, fr.dom) &&
+        !(f.myDomains || []).some(d => fr.dom === d || fr.dom.endsWith('.' + d)) && !/\.onmicrosoft\.com$/.test(fr.dom))
+      add(2, `The sender's name ("${fr.name.slice(0, 40)}") doesn't match their email address (${fr.dom}). Companies normally send from their own domain.`);
     const em = fr.name.match(/[\w.+-]+@[\w.-]+/);
     if (em && em[0].toLowerCase() !== fr.addr)
       add(3, `The display name shows a different email address (${em[0]}) from the real sender (${fr.addr}).`);
-    if (FREE.includes(fr.dom) && /\b(ceo|cfo|president|director|manager|accounts?|payroll|hr|billing|it|help ?desk|support)\b/i
-      .test(fr.name + ' ' + fr.addr + ' ' + body.slice(-200)))
+    if (/[\u200b-\u200f\u2060-\u2064\ufeff\u{E0000}-\u{E01EF}\ufe00-\ufe0f]/u.test(fr.name))
+      add(3, "The sender's name contains hidden characters, a trick to slip a fake company name past filters.");
+    if (FREE.includes(fr.dom) && (/\b(ceo|cfo|president|director|manager|accounts?|payroll|hr|billing|it|help ?desk|support)\b/i
+      .test(fr.name + ' ' + fr.addr + ' ' + body.slice(-200)) || ORG_WORDS.test(fr.name)))
       add(2, `It's signed as a business or executive contact but sent from a personal ${fr.dom} account.`);
   }
   if (rp.dom && fr.dom && regDomain(rp.dom) !== regDomain(fr.dom))

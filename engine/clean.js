@@ -33,3 +33,29 @@ export function cleanBody(body) {
   }).filter(p => p.trim()).join('\n\n');
   return out.trim().length >= 40 ? out : text;
 }
+
+// Microsoft Defender "Safe Links" (and similar scanners) rewrite every link into a long wrapper address.
+// Unwrap them so the checks see where each link really goes.
+const WRAPPERS = /^https?:\/\/([a-z0-9-]+\.)*(safelinks\.protection\.outlook\.com|urldefense\.(com|proofpoint\.com)|protect-[a-z0-9]+\.mimecast\.com)\//i;
+export function unwrapLinks(text) {
+  return String(text || '').replace(/https?:\/\/[^\s<>"')\]]+/gi, u => {
+    if (!WRAPPERS.test(u)) return u;
+    try {
+      const real = new URL(u).searchParams.get('url') || new URL(u).searchParams.get('u');
+      return real && /^https?:\/\//i.test(real) ? real : u;
+    } catch { return u; }
+  });
+}
+
+// What the AI reads: links shortened to their website name ("link: robinpowered.com"), and Outlook's
+// "[cid:image001.png@...]" image placeholders, "<link>" annotations and "[EXTERNAL]" tags removed.
+// Long tracking codes in links look like gibberish to the AI and pushed ordinary emails towards "phishing".
+export function textForAI(text) {
+  return String(text || '')
+    .replace(/\[cid:[^\]]*\]/gi, ' ')
+    .replace(/\[(external|ext|external email|external sender)\]\s*/gi, '')
+    .replace(/<?\b(https?:\/\/[^\s<>"')\]]+)>?/gi, (m, u) => {
+      try { return ' (link: ' + new URL(u).hostname.replace(/^www\./, '') + ') '; } catch { return ' (link) '; }
+    })
+    .replace(/[ \t]+/g, ' ');
+}
