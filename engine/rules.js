@@ -5,7 +5,7 @@
 //   att: attachment file names separated by commas
 //   headers: optional array of { name, value } internet headers
 
-const FREE = ['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.ca', 'outlook.com', 'hotmail.com',
+export const FREE = ['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.ca', 'outlook.com', 'hotmail.com',
   'live.com', 'msn.com', 'aol.com', 'icloud.com', 'me.com', 'proton.me', 'protonmail.com', 'gmx.com',
   'mail.com', 'yandex.com', 'zoho.com'];
 
@@ -34,6 +34,10 @@ const BADTLD = ['top', 'xyz', 'info', 'online', 'live', 'cc', 'biz', 'club', 'si
   'link', 'work', 'rest', 'support', 'tk', 'ml', 'ga', 'cf', 'gq', 'cam', 'loan', 'win'];
 const SHORT = ['bit.ly', 'tinyurl.com', 't.co', 'is.gd', 'rb.gy', 'cutt.ly', 'ow.ly', 'shorturl.at', 'tiny.cc'];
 
+// Is this a real domain of one of the well-known services above?
+// Free email providers (gmail.com, outlook.com...) are excluded: anyone can get an address there.
+export const isOfficialSender = dom => !FREE.includes(dom) && Object.values(BRANDS).some(offs => isOfficial(dom, offs));
+
 const regDomain = d => d.split('.').slice(-2).join('.');
 const isOfficial = (dom, offs) => offs.some(o => dom === o || dom.endsWith('.' + o));
 const unlook = (s, one) => s.replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/0/g, 'o').replace(/1/g, one)
@@ -60,6 +64,32 @@ export function parseAddr(s) {
     dom: (addr.split('@')[1] || '').replace(/[^a-z0-9.-]/g, '') };
 }
 
+// How many single-letter edits turn a into b (capped, for short strings).
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+// Does this domain imitate one of your own organization's domains (northwlndsoft.com vs northwindsoft.com)?
+function imitatesMine(dom, myDomains) {
+  const name = d => d.split('.').slice(-2)[0];
+  for (const mine of myDomains || []) {
+    const m = String(mine).toLowerCase().replace(/^@/, '');
+    if (!m || dom === m || dom.endsWith('.' + m)) continue;
+    const a = name(dom), b = name(m);
+    if (b.length < 5) continue;
+    if (a !== b && (editDistance(a, b) <= 2 || unlook(a, 'l') === b || unlook(a, 'i') === b || a.replace(/-/g, '') === b)) return m;
+    if (a === b && regDomain(dom) !== regDomain(m)) return m; // same name, different ending (.co instead of .com)
+  }
+  return null;
+}
+
 export function rules(f) {
   const R = [];
   const add = (sev, t) => { if (!R.some(r => r.t === t)) R.push({ sev, t }); };
@@ -69,6 +99,8 @@ export function rules(f) {
 
   // --- sender ---
   if (fr.dom) {
+    const im = imitatesMine(fr.dom, (f.myDomains || []).filter(d => !FREE.includes(String(d).toLowerCase())));
+    if (im) add(3, `The sender's address (${fr.dom}) looks like your own organization's (${im}) but isn't. This is a common trick in invoice and payment scams.`);
     const bc = brandCheck(fr.dom);
     if (bc) add(3, bc.look
       ? `The sender's address (${fr.dom}) imitates ${nice(bc.brand)} using look-alike characters, such as a 1 or 0 in place of a letter.`
@@ -98,7 +130,7 @@ export function rules(f) {
   }
 
   // --- links ---
-  const urls = [...text.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"')\]]+/gi)].map(m => m[0]);
+  const urls = [...(subj + '\n' + (f.rawBody || body)).matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"')\]]+/gi)].map(m => m[0]);
   const seen = new Set();
   for (const u of urls) {
     let h;
@@ -115,7 +147,7 @@ export function rules(f) {
       else {
         const tld = h.split('.').pop();
         if (BADTLD.includes(tld)) add(2, `A link goes to a .${tld} address (${h}), a type often used for throwaway scam sites.`);
-        if (/(login|log-in|signin|verify|secure|account|update|portal|unlock|billing|redeliver)/.test(h.replace(/\.[a-z]+$/, '')))
+        if (/(login|log-in|signin|verify|secure|account|update|unlock|billing|redeliver)/.test(h.replace(/\.[a-z]+$/, '')))
           add(2, `A link's web address (${h}) uses words like "login" or "verify" to look official.`);
       }
     }
@@ -136,10 +168,11 @@ export function rules(f) {
 
   // --- wording ---
   const has = r => r.test(low);
-  const money = has(/gift ?cards?|itunes|google play card|scratch (the|off)|codes? (on|from) the back|bitcoin|crypto|western union|wire|e-?transfer|direct deposit|(new|updated?|change[ds]?|changing) (to )?(our |my )?(bank(ing)?|account|remittance|payment) (details|information|info|account)|banking details (have|has) changed/);
+  const DD = /(chang|updat|new|switch)\w*\W+(\w+\W+){0,4}direct deposit|direct deposit\W+(\w+\W+){0,3}(chang|updat|switch)/;
+  const money = DD.test(low) || has(/gift ?cards?|itunes|google play card|scratch (the|off)|codes? (on|from) the back|bitcoin|crypto|western union|wire|e-?transfer|(new|updated?|change[ds]?|changing) (to )?(our |my )?(bank(ing)?|account|remittance|payment) (details|information|info|account)|banking details (have|has) changed/);
   if (has(/gift ?cards?|itunes card|google play card|scratch (the|off)|codes? (on|from) the back/))
     add(3, 'It asks for gift cards. Real employers and companies never ask to be paid this way.');
-  if (has(/(new|updated?|change[ds]?|changing) (to )?(our |my |the )?(bank(ing)?|account|remittance|payment) (details|information|info|account)|banking details (have|has) changed|direct deposit|remittance details/))
+  if (has(/(new|updated?|change[ds]?|changing) (to )?(our |my |the )?(bank(ing)?|account|remittance|payment) (details|information|info|account)|banking details (have|has) changed|remittance details/) || DD.test(low))
     add(3, 'It asks you to send money to new or changed bank details. Always confirm by phone, using a number you already have.');
   else if (has(/\bwire\b|e-?transfer|bitcoin|crypto|western union/))
     add(2, 'It involves sending money (wire, e-transfer or cryptocurrency).');
@@ -151,7 +184,7 @@ export function rules(f) {
   const urg = (low.match(/urgent|asap|immediately|right away|within \d+ hours|in \d+ hours|before (the )?(cut-?off|end of day)|end of day|expires?|final (notice|reminder)|time.sensitive|as soon as possible|today/g) || []).length;
   if (urg >= 2) add(2, 'It piles on time pressure ("urgent", "today", "expires") to rush you.');
   else if (urg === 1 && money) add(1, 'It adds time pressure.');
-  if (has(/suspend|deactivat|locked|will be closed|legal action|penalt|restricted|lose access|returned to sender/))
+  if (has(/suspend|deactivat|(account|mailbox|access|password)s?( \w+){0,3} (will be|has been|is being|may be|are being) (closed|locked|restricted|disabled|terminated|deleted)|legal action|penalt|lose access|permanently (deleted|closed)|returned to sender/))
     add(2, "It threatens a penalty, such as a locked account or legal action, if you don't act.");
   if (has(/lottery|you have won|inheritance|unclaimed|processing fee|claim your prize|guarantee[ds]? profits?/))
     add(2, 'It promises money or a prize, or asks for a fee to release funds.');

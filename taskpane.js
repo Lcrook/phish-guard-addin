@@ -55,9 +55,10 @@ function parseHeaders(raw) {
 }
 
 async function readCurrentEmail(item) {
+  let headersAvailable = true;
   const [body, rawHeaders, categories] = await Promise.all([
     promisify(cb => item.body.getAsync(Office.CoercionType.Text, cb)),
-    promisify(cb => item.getAllInternetHeadersAsync(cb)).catch(() => ''),
+    promisify(cb => item.getAllInternetHeadersAsync(cb)).catch(() => { headersAvailable = false; return ''; }),
     promisify(cb => item.categories.getAsync(cb)).catch(() => []),
   ]);
   const headers = parseHeaders(rawHeaders);
@@ -65,11 +66,26 @@ async function readCurrentEmail(item) {
   const from = item.from ? `${item.from.displayName || ''} <${item.from.emailAddress || ''}>` : '';
   return {
     email: {
-      from, reply, subj: item.subject || '', body: String(body || '').slice(0, 20000), headers,
+      from, reply, subj: item.subject || '', body: String(body || '').slice(0, 20000), headers, headersAvailable,
+      myDomains: [myDomain()].filter(Boolean),
       att: (item.attachments || []).filter(a => !a.isInline).map(a => a.name).join(', '),
     },
     categories: (categories || []).map(c => c.displayName),
   };
+}
+
+// Your organization's domain, from your own address (logan@company.com -> company.com).
+const myDomain = () => (Office.context.mailbox.userProfile?.emailAddress || '').split('@')[1]?.toLowerCase() || '';
+
+// Senders you've said you trust, saved privately in your mailbox's add-in settings (they follow you between computers).
+const settings = () => Office.context.roamingSettings;
+const trustedList = () => settings().get('trustedSenders') || [];
+const isTrusted = addr => !!addr && trustedList().includes(addr.toLowerCase());
+async function setTrusted(addr, on) {
+  const list = trustedList().filter(a => a !== addr.toLowerCase());
+  if (on) list.push(addr.toLowerCase());
+  settings().set('trustedSenders', list);
+  await promisify(cb => settings().saveAsync(cb));
 }
 
 // Make sure our category exists in the mailbox's category list (Outlook requires this before tagging).
@@ -94,7 +110,7 @@ async function tag(item, name, doneText, buttons) {
   }
 }
 
-function render(item, v, categories) {
+function render(item, v, categories, sender) {
   const inHeld = categories.includes(CAT_HELD);
   const pending = categories.includes(CAT_RELEASE) ? 'release' : categories.includes(CAT_HOLD) ? 'hold' : null;
   const colors = ['var(--ok)', 'var(--warn)', 'var(--bad)'];
@@ -113,7 +129,9 @@ function render(item, v, categories) {
   $('reasons').innerHTML = v.reasons.length
     ? v.reasons.map(r => `<li><i class="s${r.sev}"></i><span>${esc(r.t)}</span></li>`).join('')
     : '<li><i class="s0"></i><span>No warning signs found by the rule checks.</span></li>';
-  $('worstBox').hidden = !v.worst;
+  $('reasons').querySelectorAll('li').forEach((li, i) => { if (v.reasons[i]?.good) li.classList.add('good'); });
+  $('aiLabel').textContent = v.trust ? 'AI suspicion (counts less: verified sender)' : 'AI suspicion';
+  $('worstBox').hidden = !v.worst || v.level === 0;
   $('worst').textContent = v.worst || '';
 
   const box = $('actions');
@@ -130,7 +148,7 @@ function render(item, v, categories) {
       $('actionMsg').textContent = 'Are you sure? Only release it if you trust the sender and expected this email.';
       const yes = Object.assign(document.createElement('button'), { className: 'danger', type: 'button', textContent: 'Yes, release it' });
       const no = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Cancel' });
-      no.onclick = () => render(item, v, categories);
+      no.onclick = () => render(item, v, categories, sender);
       yes.onclick = () => tag(item, CAT_RELEASE,
         'Done. Phish Guard on your computer will move it to your Inbox within a minute. (If Phish Guard isn\'t running, drag the email to your Inbox.)', [yes, no]);
       box.append(yes, no);
@@ -146,6 +164,18 @@ function render(item, v, categories) {
       'Done. Phish Guard on your computer will move it to the Held folder within a minute.', [hold]);
     box.append(hold);
   }
+  // Trusting a sender: offered unless the email is held or its sender failed verification.
+  const forged = v.reasons.some(r => /failed DMARC|looks like your own organization/.test(r.t));
+  if (sender && !inHeld && !forged) {
+    const t = Object.assign(document.createElement('button'), { type: 'button', className: 'link',
+      textContent: v.trustedByYou ? `Stop trusting ${sender}` : `I know this sender – always trust ${sender}` });
+    t.onclick = async () => {
+      t.disabled = true;
+      try { await setTrusted(sender, !v.trustedByYou); check(); }
+      catch (e) { t.disabled = false; $('actionMsg').textContent = 'Could not save that: ' + (e?.message || e); }
+    };
+    box.append(t);
+  }
 }
 
 async function check() {
@@ -156,11 +186,16 @@ async function check() {
     if (!classifier) classifier = await loadModel();
     status('Checking this email…');
     const { email, categories } = await readCurrentEmail(item);
-    const v = await analyze(classifier, email);
+    const sender = (item.from?.emailAddress || '').toLowerCase();
+    let v;
+    if (isTrusted(sender) && !/dmarc=fail|compauth=fail/i.test(email.headers.map(h => h.value).join(' ')))
+      v = { level: 0, ai: 0, worst: null, trustedByYou: true,
+        reasons: [{ sev: 0, good: true, t: `You marked ${sender} as a sender you trust, so Phish Guard doesn't check their emails.` }] };
+    else v = await analyze(classifier, email);
     if (id !== runId) return; // the user moved on to another email
     $('status').hidden = true;
     $('result').hidden = false;
-    render(item, v, categories);
+    render(item, v, categories, sender);
   } catch (e) {
     if (id === runId) status('Something went wrong: ' + (e?.message || e));
     console.error(e);

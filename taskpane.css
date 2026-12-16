@@ -18,12 +18,14 @@ main{padding:12px 14px 16px}
 .reasons li{display:grid;grid-template-columns:10px minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px solid var(--line)}
 .reasons li:first-child{border-top:0}
 .reasons i{width:9px;height:9px;border-radius:50%;margin-top:5px}
+.reasons li.good i{background:var(--ok)}
 .s3{background:var(--bad)}.s2{background:var(--warn)}.s1,.s0{background:var(--mute)}
 blockquote{margin:0 0 10px;padding:8px 10px;background:var(--soft);border-left:3px solid var(--v,var(--acc));border-radius:0 6px 6px 0}
 .small{font-size:12px;color:var(--mute);margin:0 0 4px}
 .actions{display:grid;gap:8px;margin-top:12px}
 button{font:600 14px "Segoe UI",system-ui,sans-serif;min-height:40px;border-radius:6px;padding:0 12px;cursor:pointer;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
 button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button.link{background:transparent;border:0;color:var(--acc);font-weight:600;min-height:32px;text-align:left;padding:0}
 button.danger{background:transparent;border-color:var(--bad);color:var(--bad)}
 button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 button:disabled{opacity:.6;cursor:default}

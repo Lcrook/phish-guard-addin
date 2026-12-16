@@ -1,7 +1,8 @@
 // The AI part: MiniLM sentence embedding (ONNX) + a small trained classifier head.
 // `ort` is passed in so this works with onnxruntime-node (desktop) or onnxruntime-web (browser / add-in).
 import { createTokenizer } from './tokenizer.js';
-import { rules } from './rules.js';
+import { rules, parseAddr, isOfficialSender, FREE } from './rules.js';
+import { cleanBody } from './clean.js';
 
 const DIM = 384;
 
@@ -64,23 +65,58 @@ export async function createClassifier({ ort, modelBytes, vocabText, head }) {
 
 export const LEVELS = ['safe', 'caution', 'held'];
 
-// Combine AI and rule findings into one verdict.
-export function verdict(ruleFindings, ai) {
-  const w = { 3: 0.45, 2: 0.2, 1: 0.07 };
-  let safe = 1 - (ai == null ? 0 : ai * 0.85);
-  for (const r of ruleFindings) safe *= 1 - w[r.sev];
+const header = (email, name) => (email.headers || []).filter(h => h.name.toLowerCase() === name).map(h => String(h.value).toLowerCase());
+
+// Is the sender verified? Uses what the mail server stamped on the email, which a scammer can't fake.
+//  'internal' = a colleague: same domain as your mailbox, and Exchange marked it as sent from inside
+//               your organization (or it never travelled over the internet, so it has no internet headers).
+//  'verified' = from outside, but the sender's domain passed DMARC and is a well-known service
+//               (Microsoft, DocuSign, ...) or your own organization's domain.
+// email.myDomains: your organization's email domains. email.headersAvailable: whether headers could be read.
+export function senderTrust(email) {
+  const fr = parseAddr(email.from);
+  if (!fr.dom) return null;
+  const auth = [...header(email, 'authentication-results'), ...header(email, 'arc-authentication-results')].join(' ');
+  if (/dmarc=fail|compauth=fail|spf=fail/.test(auth)) return null;
+  const mine = (email.myDomains || []).map(d => String(d).toLowerCase().replace(/^@/, '')).filter(d => d && !FREE.includes(d)) // a free provider is never 'your organization'
+    .some(d => fr.dom === d || fr.dom.endsWith('.' + d));
+  const authAs = header(email, 'x-ms-exchange-organization-authas')[0];
+  if (mine && (authAs === 'internal' || (email.headersAvailable && !(email.headers || []).length))) return 'internal';
+  const pass = /dmarc=pass|compauth=pass/.test(auth);
+  const aligned = !/header\.from=/.test(auth) || auth.includes('header.from=' + fr.dom) || auth.includes('header.from=' + fr.dom.split('.').slice(-2).join('.'));
+  if (pass && aligned && (mine || isOfficialSender(fr.dom))) return 'verified';
+  return null;
+}
+
+// Combine AI and rule findings into one verdict. `trust` comes from senderTrust().
+export function verdict(ruleFindings, ai, trust = null) {
+  const w = { 3: 0.45, 2: 0.2, 1: 0.07, 0: 0 };
+  // From a verified colleague, ordinary warning signs (urgency, "sign in", "account") are everyday business,
+  // so they count as minor. Strong signs (gift cards, new bank details, dangerous attachments) still count in full,
+  // because a colleague's account can be hacked.
+  const found = trust === 'internal' ? ruleFindings.map(r => r.sev === 2 ? { ...r, sev: 1 } : r) : ruleFindings;
+  const aiWeight = trust === 'internal' ? 0.25 : trust === 'verified' ? 0.4 : 0.85;
+  let safe = 1 - (ai == null ? 0 : ai * aiWeight);
+  for (const r of found) safe *= 1 - w[r.sev];
   const risk = 1 - safe;
-  const strong = ruleFindings.some(r => r.sev === 3);
-  const level = risk >= 0.7 || (strong && risk >= 0.55) ? 2 : risk >= 0.4 ? 1 : 0;
-  const reasons = [...ruleFindings];
-  if (ai != null && ai >= 0.6)
-    reasons.push({ sev: ai >= 0.85 ? 3 : 2, t: 'The AI model recognises this kind of message: its tone and requests match known phishing and scam emails.' });
+  const strong = found.some(r => r.sev === 3);
+  let level = risk >= 0.7 || (strong && risk >= 0.55) ? 2 : risk >= 0.4 ? 1 : 0;
+  if (trust && !strong) level = Math.min(level, 1);
+  if (trust && strong && risk >= 0.5) level = 2; // a strong sign from a colleague's account: treat it as hacked
+  const reasons = [...found];
+  if (ai != null && ai >= 0.6) {
+    if (!trust) reasons.push({ sev: ai >= 0.85 ? 3 : 2, t: 'The AI model recognises this kind of message: its tone and requests match known phishing and scam emails.' });
+    else if (ai >= 0.85) reasons.push({ sev: 1, t: 'The AI noticed wording similar to scam emails, but the sender is verified, so this counts for less.' });
+  }
+  if (trust === 'internal') reasons.push({ sev: 0, good: true, t: "Sent by a colleague inside your organization (confirmed by your company's mail server). Still check unusual requests for money or passwords: a colleague's account can be hacked." });
+  if (trust === 'verified') reasons.push({ sev: 0, good: true, t: 'The sender is verified: the mail server confirmed it really came from this domain.' });
   reasons.sort((a, b) => b.sev - a.sev);
-  return { level, label: LEVELS[level], risk, reasons };
+  return { level, label: LEVELS[level], risk, reasons, trust };
 }
 
 export async function analyze(classifier, email) {
-  const found = rules(email);
-  const { ai, worst } = await classifier.aiCheck(email);
-  return { ...verdict(found, ai), ai, worst };
+  const clean = { ...email, body: cleanBody(email.body), rawBody: email.body };
+  const found = rules(clean);
+  const { ai, worst } = await classifier.aiCheck(clean);
+  return { ...verdict(found, ai, senderTrust(email)), ai, worst };
 }
