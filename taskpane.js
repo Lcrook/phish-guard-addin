@@ -130,7 +130,7 @@ function render(item, v, categories, sender) {
     ? v.reasons.map(r => `<li><i class="s${r.sev}"></i><span>${esc(r.t)}</span></li>`).join('')
     : '<li><i class="s0"></i><span>No warning signs found by the rule checks.</span></li>';
   $('reasons').querySelectorAll('li').forEach((li, i) => { if (v.reasons[i]?.good) li.classList.add('good'); });
-  $('aiLabel').textContent = v.trust ? 'AI suspicion (counts less: verified sender)' : 'AI suspicion';
+  $('aiNote').hidden = !v.trust;
   $('worstBox').hidden = !v.worst || v.level === 0;
   $('worst').textContent = v.worst || '';
 
