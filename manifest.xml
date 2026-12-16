@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Phish Guard Outlook add-in manifest. Built by tools/build-addin.js from addin/manifest.template.xml, filling in the web address the add-in is served from. -->
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:mailappor="http://schemas.microsoft.com/office/mailappversionoverrides/1.0"
+           xsi:type="MailApp">
+  <Id>e6e51595-1c61-45df-bf49-8ee62bc06cdb</Id>
+  <Version>0.1.0.0</Version>
+  <ProviderName>Phish Guard (prototype)</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="Phish Guard"/>
+  <Description DefaultValue="Checks the open email for phishing on your own computer and explains the warning signs in plain English."/>
+  <IconUrl DefaultValue="https://lcrook.github.io/phish-guard-addin/assets/icon-64.png"/>
+  <HighResolutionIconUrl DefaultValue="https://lcrook.github.io/phish-guard-addin/assets/icon-128.png"/>
+  <SupportUrl DefaultValue="https://lcrook.github.io/phish-guard-addin/support.html"/>
+  <AppDomains>
+    <AppDomain>https://lcrook.github.io</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Mailbox"/>
+  </Hosts>
+  <Requirements>
+    <Sets>
+      <Set Name="Mailbox" MinVersion="1.8"/>
+    </Sets>
+  </Requirements>
+  <FormSettings>
+    <Form xsi:type="ItemRead">
+      <DesktopSettings>
+        <SourceLocation DefaultValue="https://lcrook.github.io/phish-guard-addin/taskpane.html"/>
+        <RequestedHeight>250</RequestedHeight>
+      </DesktopSettings>
+    </Form>
+  </FormSettings>
+  <Permissions>ReadWriteMailbox</Permissions>
+  <Rule xsi:type="RuleCollection" Mode="Or">
+    <Rule xsi:type="ItemIs" ItemType="Message" FormType="Read"/>
+  </Rule>
+  <DisableEntityHighlighting>false</DisableEntityHighlighting>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Requirements>
+      <bt:Sets DefaultMinVersion="1.8">
+        <bt:Set Name="Mailbox"/>
+      </bt:Sets>
+    </Requirements>
+    <Hosts>
+      <Host xsi:type="MailHost">
+        <DesktopFormFactor>
+          <ExtensionPoint xsi:type="MessageReadCommandSurface">
+            <OfficeTab id="TabDefault">
+              <Group id="phishGuardGroup">
+                <Label resid="GroupLabel"/>
+                <Control xsi:type="Button" id="phishGuardOpenPane">
+                  <Label resid="PaneButton.Label"/>
+                  <Supertip>
+                    <Title resid="PaneButton.Label"/>
+                    <Description resid="PaneButton.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16"/>
+                    <bt:Image size="32" resid="Icon.32"/>
+                    <bt:Image size="80" resid="Icon.80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon.16" DefaultValue="https://lcrook.github.io/phish-guard-addin/assets/icon-16.png"/>
+        <bt:Image id="Icon.32" DefaultValue="https://lcrook.github.io/phish-guard-addin/assets/icon-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="https://lcrook.github.io/phish-guard-addin/assets/icon-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://lcrook.github.io/phish-guard-addin/taskpane.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="GroupLabel" DefaultValue="Phish Guard"/>
+        <bt:String id="PaneButton.Label" DefaultValue="Check for phishing"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="PaneButton.Tooltip" DefaultValue="Check this email for phishing and see the warning signs."/>
+      </bt:LongStrings>
+    </Resources>
+
+    <VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides/1.1" xsi:type="VersionOverridesV1_1">
+      <Requirements>
+        <bt:Sets DefaultMinVersion="1.8">
+          <bt:Set Name="Mailbox"/>
+        </bt:Sets>
+      </Requirements>
+      <Hosts>
+        <Host xsi:type="MailHost">
+          <DesktopFormFactor>
+            <ExtensionPoint xsi:type="MessageReadCommandSurface">
+              <OfficeTab id="TabDefault">
+                <Group id="phishGuardGroup">
+                  <Label resid="GroupLabel"/>
+                  <Control xsi:type="Button" id="phishGuardOpenPane">
+                    <Label resid="PaneButton.Label"/>
+                    <Supertip>
+                      <Title resid="PaneButton.Label"/>
+                      <Description resid="PaneButton.Tooltip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="Icon.16"/>
+                      <bt:Image size="32" resid="Icon.32"/>
+                      <bt:Image size="80" resid="Icon.80"/>
+                    </Icon>
+                    <Action xsi:type="ShowTaskpane">
+                      <SourceLocation resid="Taskpane.Url"/>
+                      <SupportsPinning>true</SupportsPinning>
+                    </Action>
+                  </Control>
+                </Group>
+              </OfficeTab>
+            </ExtensionPoint>
+          </DesktopFormFactor>
+        </Host>
+      </Hosts>
+      <Resources>
+        <bt:Images>
+          <bt:Image id="Icon.16" DefaultValue="https://lcrook.github.io/phish-guard-addin/assets/icon-16.png"/>
+          <bt:Image id="Icon.32" DefaultValue="https://lcrook.github.io/phish-guard-addin/assets/icon-32.png"/>
+          <bt:Image id="Icon.80" DefaultValue="https://lcrook.github.io/phish-guard-addin/assets/icon-80.png"/>
+        </bt:Images>
+        <bt:Urls>
+          <bt:Url id="Taskpane.Url" DefaultValue="https://lcrook.github.io/phish-guard-addin/taskpane.html"/>
+        </bt:Urls>
+        <bt:ShortStrings>
+          <bt:String id="GroupLabel" DefaultValue="Phish Guard"/>
+          <bt:String id="PaneButton.Label" DefaultValue="Check for phishing"/>
+        </bt:ShortStrings>
+        <bt:LongStrings>
+          <bt:String id="PaneButton.Tooltip" DefaultValue="Check this email for phishing and see the warning signs."/>
+        </bt:LongStrings>
+      </Resources>
+    </VersionOverrides>
+  </VersionOverrides>
+</OfficeApp>

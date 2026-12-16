@@ -1,0 +1,32 @@
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#1b1b1b);--ink:light-dark(#1b1b1b,#f1f1f1);--mute:light-dark(#5c5c5c,#b5b5b5);--line:light-dark(#e3e3e3,#3a3a3a);
+  --bad:#b3202a;--warn:#9a5a00;--ok:#1d6b48;--acc:#0f6cbd;--soft:light-dark(#f4f6f8,#262a2e)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif}
+main{padding:12px 14px 16px}
+[hidden]{display:none!important}
+.status{padding:24px 0}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.banner{border-radius:8px;padding:12px 14px;color:#fff;background:var(--v,var(--ok))}
+.banner h1{font-size:19px;line-height:1.2;margin:2px 0 4px;font-weight:700}
+.banner p{margin:0}
+.where{font-size:12px;opacity:.9;text-transform:none}
+.meter{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;margin:12px 0 6px;font-size:13px}
+.meter .bar i{background:var(--v,var(--ok))}
+.reasons{list-style:none;padding:0;margin:6px 0 10px}
+.reasons li{display:grid;grid-template-columns:10px minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px solid var(--line)}
+.reasons li:first-child{border-top:0}
+.reasons i{width:9px;height:9px;border-radius:50%;margin-top:5px}
+.s3{background:var(--bad)}.s2{background:var(--warn)}.s1,.s0{background:var(--mute)}
+blockquote{margin:0 0 10px;padding:8px 10px;background:var(--soft);border-left:3px solid var(--v,var(--acc));border-radius:0 6px 6px 0}
+.small{font-size:12px;color:var(--mute);margin:0 0 4px}
+.actions{display:grid;gap:8px;margin-top:12px}
+button{font:600 14px "Segoe UI",system-ui,sans-serif;min-height:40px;border-radius:6px;padding:0 12px;cursor:pointer;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button.danger{background:transparent;border-color:var(--bad);color:var(--bad)}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.6;cursor:default}
+.msg{margin:8px 0 0;font-size:13px}
+footer{margin-top:18px}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}

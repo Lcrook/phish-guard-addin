@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phish Guard</title>
+<link rel="stylesheet" href="taskpane.css">
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<script src="ort/ort.wasm.min.js"></script>
+</head>
+<body>
+<main id="app">
+  <section id="status" class="status">
+    <p id="statusText">Starting Phish Guard…</p>
+    <div class="bar" aria-hidden="true"><i id="bar"></i></div>
+  </section>
+
+  <section id="result" hidden>
+    <div id="banner" class="banner">
+      <p id="where" class="where"></p>
+      <h1 id="title"></h1>
+      <p id="summary"></p>
+    </div>
+    <div class="meter"><span>AI suspicion</span><div class="bar"><i id="aiBar"></i></div><b id="aiPct"></b></div>
+    <ul id="reasons" class="reasons"></ul>
+    <div id="worstBox" hidden>
+      <p class="small">Most suspicious sentence, according to the AI:</p>
+      <blockquote id="worst"></blockquote>
+    </div>
+
+    <div id="actions" class="actions"></div>
+    <p id="actionMsg" class="msg" role="status"></p>
+  </section>
+
+  <footer class="small">Checked on this computer. The email wasn't sent anywhere.</footer>
+</main>
+<script type="module" src="taskpane.js"></script>
+</body>
+</html>
