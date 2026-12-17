@@ -70,6 +70,37 @@ function nameMismatch(name, dom) {
   return oneWordBrand || ORG_WORDS.test(n);
 }
 
+// --- Did the sender's domain really send this? ---
+// Normally Microsoft's own stamp (the first Authentication-Results header) answers that. But many companies route
+// mail through a security gateway (Mimecast, Proofpoint...) first. Microsoft then tests the GATEWAY's servers, not the
+// real sender, and often reports "fail" for perfectly genuine mail. In that case the gateway's own result
+// (its ARC-Authentication-Results stamp) is the one that counts.
+const GATEWAY = /mimecast|pphosted|proofpoint|barracuda|messagelabs|iphmx|ironport|mailcontrol|forcepoint|sophos|trendmicro|mxlogic|appriver|cisco|fireeye|trellix|zixmail|hornetsecurity|spamtitan/;
+const MS_HOST = /(\.outlook\.com|\.office365\.com|\.microsoft\.com|\.exchangelabs\.com|\.outlook\.office\.com)\b/;
+export function authCheck(f) {
+  const H = n => (f.headers || []).filter(h => h.name.toLowerCase() === n).map(h => String(h.value).toLowerCase().replace(/\s+/g, ' '));
+  const fr = parseAddr(f.from);
+  const own = H('authentication-results')[0] || '';
+  // The hop where Microsoft took the email in from outside. Microsoft writes this line itself, so it can't be faked.
+  const edge = H('received').find(r => /\bby \S+/.test(r) && !MS_HOST.test((r.match(/^from (\S+)/) || [])[1] || 'x.outlook.com'));
+  const fromHost = edge ? ((edge.match(/^from (\S+)/) || [])[1] || '') + ' ' + ((edge.match(/\(([^)]*)\)/) || [])[1] || '') : '';
+  const gateway = GATEWAY.test(fromHost) || (!edge && H('x-mimecast-spam-score').length > 0);
+  let res = own;
+  if (gateway) {
+    // The gateway's stamp is the newest ARC result (highest i=) written by the gateway itself.
+    const arc = H('arc-authentication-results').map(v => ({ i: +((v.match(/i=(\d+)/) || [])[1] || 0), v }))
+      .filter(a => GATEWAY.test((a.v.match(/i=\d+;\s*([^;]+)/) || [])[1] || '')).sort((a, b) => b.i - a.i)[0];
+    res = arc ? arc.v : '';
+  }
+  const reg = regDomain(fr.dom || '');
+  const aligned = !!fr.dom && (res.includes('header.from=' + fr.dom) || res.includes('header.from=' + reg));
+  const msPass = /compauth=pass/.test(own);                    // Microsoft's overall verdict, which already allows for gateways
+  const pass = msPass || (aligned && /dmarc=pass/.test(res));
+  const fail = !pass && (/dmarc=fail/.test(res) || (!gateway && /compauth=fail/.test(own)));
+  const weak = !pass && !gateway && /spf=fail/.test(own) && /dkim=(fail|none)/.test(own);
+  return { pass, fail, weak, gateway, res };
+}
+
 const regDomain = d => d.split('.').slice(-2).join('.');
 const isOfficial = (dom, offs) => offs.some(o => dom === o || dom.endsWith('.' + o));
 const unlook = (s, one) => s.replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/0/g, 'o').replace(/1/g, one)
@@ -166,13 +197,10 @@ export function rules(f) {
     add(3, `Replies would go to a different address (${rp.addr}) than the sender (${fr.addr}). Scammers do this so your answer reaches them.`);
 
   // --- sender authentication results stamped by the mail server (only when headers are available) ---
-  const authRes = (f.headers || []).filter(h => /^(authentication-results|arc-authentication-results)$/i.test(h.name))
-    .map(h => h.value.toLowerCase()).join(' ');
-  if (authRes) {
-    if (/dmarc=fail/.test(authRes) || /compauth=fail/.test(authRes))
-      add(3, "The mail server couldn't confirm this email really came from the sender's domain (it failed DMARC), a sign of a forged sender.");
-    else if (/spf=fail/.test(authRes) && /dkim=(fail|none)/.test(authRes))
-      add(2, "The sender's domain didn't authorise the server that sent this email (it failed SPF and DKIM).");
+  if ((f.headers || []).length) {
+    const a = authCheck(f);
+    if (a.fail) add(3, "The mail server couldn't confirm this email really came from the sender's domain (it failed DMARC), a sign of a forged sender.");
+    else if (a.weak) add(2, "The sender's domain didn't authorise the server that sent this email (it failed SPF and DKIM).");
   }
 
   // --- links ---

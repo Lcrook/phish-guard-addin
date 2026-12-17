@@ -1,7 +1,7 @@
 // The AI part: MiniLM sentence embedding (ONNX) + a small trained classifier head.
 // `ort` is passed in so this works with onnxruntime-node (desktop) or onnxruntime-web (browser / add-in).
 import { createTokenizer } from './tokenizer.js';
-import { rules, parseAddr, isOfficialSender, FREE } from './rules.js';
+import { rules, parseAddr, isOfficialSender, FREE, authCheck } from './rules.js';
 import { cleanBody, unwrapLinks, textForAI } from './clean.js';
 
 const DIM = 384;
@@ -79,8 +79,8 @@ const header = (email, name) => (email.headers || []).filter(h => h.name.toLower
 export function senderTrust(email) {
   const fr = parseAddr(email.from);
   if (!fr.dom) return null;
-  const all = [...header(email, 'authentication-results'), ...header(email, 'arc-authentication-results')].join(' ');
-  if (/dmarc=fail|compauth=fail|spf=fail/.test(all)) return null;
+  const auth = authCheck(email);
+  if (auth.fail) return null;
   const mine = (email.myDomains || []).map(d => String(d).toLowerCase().replace(/^@/, '')).filter(d => d && !FREE.includes(d)) // a free provider is never 'your organization'
     .some(d => fr.dom === d || fr.dom.endsWith('.' + d));
   const authAs = header(email, 'x-ms-exchange-organization-authas')[0];
@@ -88,12 +88,8 @@ export function senderTrust(email) {
   // No internet headers at all: the email never crossed the internet. Only trusted for your own domains
   // (including your organization's built-in x.onmicrosoft.com address), in case headers just couldn't be read.
   if (email.headersAvailable && !(email.headers || []).length && (mine || fr.dom.endsWith('.onmicrosoft.com'))) return 'internal';
-  // Only the receiving server's own stamp (the first Authentication-Results header) counts as proof.
-  const own = header(email, 'authentication-results')[0] || '';
-  const pass = /dmarc=pass/.test(own) || /compauth=pass/.test(own);
-  const reg = fr.dom.split('.').slice(-2).join('.');
-  const aligned = own.includes('header.from=' + fr.dom) || own.includes('header.from=' + reg);
-  if (!pass || !aligned || FREE.includes(fr.dom)) return null;
+  // Proof comes from Microsoft's own stamp, or your security gateway's stamp when mail passes through one (see authCheck).
+  if (!auth.pass || FREE.includes(fr.dom)) return null;
   if (mine || isOfficialSender(fr.dom)) return 'verified';
   return 'authenticated';
 }

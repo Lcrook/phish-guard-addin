@@ -39,6 +39,8 @@ export function cleanBody(body) {
 const WRAPPERS = /^https?:\/\/([a-z0-9-]+\.)*(safelinks\.protection\.outlook\.com|urldefense\.(com|proofpoint\.com)|protect-[a-z0-9]+\.mimecast\.com)\//i;
 export function unwrapLinks(text) {
   return String(text || '').replace(/https?:\/\/[^\s<>"')\]]+/gi, u => {
+    const mc = u.match(/^https?:\/\/([a-z0-9-]+\.)*mimecastprotect\.com\/s\/[^?\s]*\?(?:[^\s#]*&)?domain=([a-z0-9.-]+)/i);
+    if (mc) return 'https://' + mc[2].toLowerCase() + '/';   // Mimecast keeps only the site name; that's what we check
     if (!WRAPPERS.test(u)) return u;
     try {
       const real = new URL(u).searchParams.get('url') || new URL(u).searchParams.get('u');
