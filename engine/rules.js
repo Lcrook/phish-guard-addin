@@ -27,11 +27,13 @@ const BRANDS = {
   fidelity: ['fidelity.com', 'fidelity.ca', 'fmr.com'], vanguard: ['vanguard.com', 'vanguard.ca'], schwab: ['schwab.com'],
   coinbase: ['coinbase.com'], binance: ['binance.com'], metamask: ['metamask.io'], wealthsimple: ['wealthsimple.com'],
   questrade: ['questrade.com'], cibc: ['cibc.com'], tdbank: ['td.com', 'tdbank.com'], americanexpress: ['americanexpress.com', 'aexp.com'],
+  adp: ['adp.com', 'adp.ca', 'adpinfo.com', 'adpsurveys.com'], workday: ['workday.com', 'myworkday.com'], okta: ['okta.com', 'oktapreview.com'],
+  dayforce: ['dayforce.com', 'dayforcehcm.com', 'ceridian.com'], bamboohr: ['bamboohr.com'], servicenow: ['servicenow.com', 'service-now.com'],
   costco: ['costco.com', 'costco.ca'], walmart: ['walmart.com', 'walmart.ca'], usps: ['usps.com'], dhl: ['dhl.com', 'dhl.ca'], ups: ['ups.com'],
 };
 const NICE = { office365: 'Microsoft 365', teams: 'Microsoft Teams', onedrive: 'OneDrive', sharepoint: 'SharePoint',
   appleid: 'Apple', icloud: 'Apple', canadapost: 'Canada Post', docusign: 'DocuSign', paypal: 'PayPal',
-  linkedin: 'LinkedIn', wellsfargo: 'Wells Fargo', coinbase: 'Coinbase', metamask: 'MetaMask', wealthsimple: 'Wealthsimple', cibc: 'CIBC', tdbank: 'TD Bank', americanexpress: 'American Express', usps: 'USPS', dhl: 'DHL', ups: 'UPS', bankofamerica: 'Bank of America', rbc: 'RBC', bmo: 'BMO' };
+  linkedin: 'LinkedIn', wellsfargo: 'Wells Fargo', coinbase: 'Coinbase', metamask: 'MetaMask', wealthsimple: 'Wealthsimple', cibc: 'CIBC', tdbank: 'TD Bank', americanexpress: 'American Express', usps: 'USPS', dhl: 'DHL', ups: 'UPS', adp: 'ADP', bamboohr: 'BambooHR', servicenow: 'ServiceNow', bankofamerica: 'Bank of America', rbc: 'RBC', bmo: 'BMO' };
 const nice = b => NICE[b] || b[0].toUpperCase() + b.slice(1);
 
 const BADTLD = ['top', 'xyz', 'info', 'online', 'live', 'cc', 'biz', 'club', 'site', 'icu', 'buzz', 'shop', 'click',
@@ -147,6 +149,10 @@ export function rules(f) {
     if (!bc && !FREE.includes(fr.dom) && !isOfficialSender(fr.dom) && nameMismatch(fr.name, fr.dom) &&
         !(f.myDomains || []).some(d => fr.dom === d || fr.dom.endsWith('.' + d)) && !/\.onmicrosoft\.com$/.test(fr.dom))
       add(2, `The sender's name ("${fr.name.slice(0, 40)}") doesn't match their email address (${fr.dom}). Companies normally send from their own domain.`);
+    const DEPT = /\b(people (operations|ops|team|services)|human resources|hr (department|team|services|notifications?|operations)|payroll|employee benefits|benefits (team|department)|it (support|department|service ?desk|help ?desk|team|security)|help ?desk|service ?desk|security team)\b|^(hr|it)$/i;
+    const mineList = (f.myDomains || []).map(d => String(d).toLowerCase()).filter(d => d && !FREE.includes(d));
+    if (mineList.length && DEPT.test(fr.name.trim()) && !mineList.some(d => fr.dom === d || fr.dom.endsWith('.' + d)) && !isOfficialSender(fr.dom))
+      add(2, `The sender calls itself "${fr.name.slice(0, 40)}", like a department in your company, but the email came from outside (${fr.dom}).`);
     const em = fr.name.match(/[\w.+-]+@[\w.-]+/);
     if (em && em[0].toLowerCase() !== fr.addr)
       add(3, `The display name shows a different email address (${em[0]}) from the real sender (${fr.addr}).`);
@@ -182,7 +188,7 @@ export function rules(f) {
     else {
       const bc = brandCheck(h);
       if (bc) add(3, bc.look ? `A link (${h}) imitates ${nice(bc.brand)} with look-alike characters.`
-        : `A link uses ${nice(bc.brand)}'s name, but goes to ${h}, which isn't a ${nice(bc.brand)} website.`);
+        : `A link uses ${nice(bc.brand)}'s name, but goes to ${h}, which isn't one of ${nice(bc.brand)}'s websites.`);
       else if (SHORT.includes(h)) add(2, `A link is shortened (${h}), which hides where it really goes.`);
       else {
         const tld = h.split('.').pop();
@@ -192,6 +198,19 @@ export function rules(f) {
       }
     }
     if (/^http:\/\//i.test(u)) add(1, `A link (${h}) isn't secure (http, not https).`);
+  }
+
+  // A link whose visible text is a web address, but which really goes somewhere else.
+  const raw = f.rawBody || body, shown = [];
+  for (const m of raw.matchAll(/<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>\s*((?:https?:\/\/|www\.)[^<\s]+)\s*<\/a>/gi)) shown.push([m[2], m[1]]);
+  for (const m of raw.matchAll(/((?:https?:\/\/|www\.)[^\s<>"]+)\s*<(https?:\/\/[^>\s]+)>/gi)) shown.push([m[1], m[2]]);
+  const hostOf = u => { try { return new URL(/^www\./i.test(u) ? 'http://' + u : u).hostname.toLowerCase(); } catch { return ''; } };
+  for (const [txt, href] of shown) {
+    const a = hostOf(txt), b = hostOf(href);
+    if (a && b && regDomain(a) !== regDomain(b)) {
+      add(2, `A link shows one address (${a}) but really goes to another (${b}).`);
+      break;
+    }
   }
 
   // --- attachments ---
